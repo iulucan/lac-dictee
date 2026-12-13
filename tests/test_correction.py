@@ -120,12 +120,10 @@ def test_handles_markdown_wrapped_json():
 
 def test_falls_back_to_gemma_when_no_credits():
     """When ANTHROPIC_API_KEY is absent, Gemma fallback is used."""
-    import os
     from src.correction import _parse_correction_json
     gemma_result = _parse_correction_json(json.dumps(PERFECT_RESPONSE))
-
-    env_without_key = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    with patch.dict("os.environ", env_without_key, clear=True):
-        with patch("src.correction._gemma_correct", return_value=gemma_result):
+    with patch.dict("os.environ", {}, clear=True), patch("src.correction.ollama.available", return_value=False):
+        with patch("src.correction._gemma_correct", return_value=gemma_result) as gemma:
             result = correct_dictation("le chat", "le chat")
+            gemma.assert_called_once()
     assert result.score == 100

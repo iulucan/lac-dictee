@@ -1,0 +1,89 @@
+from unittest.mock import patch
+
+import fitz
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from src.correction import correct_dictation
+from src.ocr import extract_text_from_image
+from src.uploads import validate_upload, MAX_BYTES
+
+
+def test_local_comparison():
+    result = correct_dictation(
+        "L’eleve chante bien", "L'élève chante très bien.", "local"
+    )
+    assert result.score == 50
+    assert result.errors_by_type == {"accent": 1, "missing_word": 1}
+    assert correct_dictation("Le le chat", "Le chat", "local").errors_by_type == {
+        "extra_word": 1
+    }
+
+
+def test_upload_limits():
+    with pytest.raises(ValueError, match="10 MB"):
+        validate_upload(b"x" * (MAX_BYTES + 1))
+    with fitz.open() as doc:
+        for _ in range(6):
+            doc.new_page()
+        with pytest.raises(ValueError, match="pages"):
+            validate_upload(doc.tobytes())
+    with fitz.open() as doc:
+        doc.new_page(width=5000, height=5000)
+        with pytest.raises(ValueError, match="dimensions"):
+            validate_upload(doc.tobytes())
+
+
+def test_local_ocr_pages():
+    with fitz.open() as doc:
+        for word in ["Bonjour", "Paris"]:
+            page = doc.new_page(width=400, height=150)
+            page.insert_text((40, 80), word, fontsize=32)
+        with patch("src.ocr._infinity_parser_ocr") as remote:
+            result = extract_text_from_image(doc.tobytes(), "local")
+            remote.assert_not_called()
+    assert result.text.split() == ["Bonjour", "Paris"]
+
+
+def test_paid_limits():
+    with patch(
+        "src.correction.claude.chat",
+        return_value='{"score":100,"total_words":1,"errors":[]}',
+    ) as chat:
+        with pytest.raises(ValueError):
+            correct_dictation("mot " * 501, "mot", "claude")
+        chat.assert_not_called()
+        correct_dictation("mot", "mot", "claude")
+        assert chat.call_args.args[-1] == 2048
+
+
+def test_web_without_credentials(monkeypatch):
+    monkeypatch.delenv("LACDICTEE_PRO", raising=False)
+    with patch("src.correction._configured") as providers:
+        app = AppTest.from_file("app.py", default_timeout=60).run()
+        assert not app.exception
+        app.text_area(key="correct_text_area").input("Les élèves sont ici.")
+        app.text_area(key="ocr_text_area").input("Les eleves sont ici.")
+        next(b for b in app.button if "Analyze" in b.label).click().run()
+        assert not app.exception
+        assert app.session_state["reports"][0].score == 75
+        assert app.get("download_button")
+        other = AppTest.from_file("app.py", default_timeout=60).run()
+        assert not other.exception
+        assert other.session_state["reports"] == []
+        assert len(app.session_state["reports"]) == 1
+        app.button(key="btn_new_dictee").click().run()
+        assert not app.exception and not app.text_area(key="ocr_text_area").value
+        providers.assert_not_called()
+
+
+def test_ollama_preserves_score_and_accent_explanation():
+    with patch(
+        "src.providers.ollama.chat", return_value='["Check the ending."]'
+    ) as chat:
+        result = correct_dictation("Les eleves chante", "Les élèves chantent", "ollama")
+        assert result.score == 33
+        assert result.errors[0].type == "accent"
+        assert "accent" in result.errors[0].explanation
+        assert "Check the ending" in result.errors[1].explanation
+        assert chat.call_args.args[2] == 512

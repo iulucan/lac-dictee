@@ -6,16 +6,18 @@ Run: streamlit run app.py
 import streamlit as st
 from dotenv import load_dotenv
 from pathlib import Path
-import fitz  # PyMuPDF
+import os
+import json
+from datetime import datetime
+from dataclasses import asdict
+from src.uploads import processing_lock, check_size, check_text, validate_upload, open_pdf
 from src.ocr import extract_text_from_image
 from src.correction import correct_dictation, reconstruct_reference
 from src.pdf_export import generate_pdf
-from src.storage import save_correction, list_corrections
+from src.storage import CorrectionRecord
 from src.annotation import generate_annotated_html, generate_annotated_image, overlay_annotations_on_image
 
 load_dotenv()
-
-import json
 _SAMPLES_DIR = Path(__file__).parent / "data" / "samples"
 
 def _load_library() -> list[dict]:
@@ -32,29 +34,28 @@ TYPE_LABELS = {
 
 
 def _extract_reference_text(file) -> tuple[str, str]:
-    import pytesseract
-    from PIL import Image
-    import io
+    raw = file.getvalue()
+    check_size(raw)
+    if file.name.lower().endswith(".txt"):
+        if len(raw) > 16000:
+            raise ValueError("Text file too long.")
+        text, source = raw.decode("utf-8-sig").strip(), "txt"
+    else:
+        with open_pdf(raw) as doc:
+            pages = [page.get_text().strip() for page in doc]
+        if all(pages):
+            text, source = "\n".join(pages), "text"
+        else:
+            text, source = extract_text_from_image(raw, "local").text, "ocr"
+    check_text(text)
+    return text, source
 
-    if file.type == "text/plain":
-        return file.read().decode("utf-8", errors="replace").strip(), "txt"
 
-    raw = file.read()
-    doc = fitz.open(stream=raw, filetype="pdf")
-    pages_text = [page.get_text() for page in doc]
-    combined = "\n".join(pages_text).strip()
-    if combined:
-        doc.close()
-        return combined, "text"
-
-    ocr_pages = []
-    for page in doc:
-        mat = fitz.Matrix(2.0, 2.0)
-        pix = page.get_pixmap(matrix=mat)
-        img = Image.open(io.BytesIO(pix.tobytes("png")))
-        ocr_pages.append(pytesseract.image_to_string(img, lang="fra"))
-    doc.close()
-    return "\n".join(ocr_pages).strip(), "ocr"
+def _reset():
+    for key in ("history_id", "history_rec", "view_mode", "ocr_text_area",
+                "correct_text_area", "_ocr_file_id", "_ref_id", "student_upload",
+                "ref_upload", "student_name", "exercise_name", "_pending_reference"):
+        st.session_state.pop(key, None)
 
 
 def _score_color(score: int) -> str:
@@ -129,7 +130,8 @@ def _render_report(correction, student_name: str, correct_text: str,
                 uploaded_file.seek(0)
                 raw = uploaded_file.read()
                 try:
-                    overlay_img = overlay_annotations_on_image(raw, student_text, correction)
+                    with processing_lock:
+                        overlay_img = overlay_annotations_on_image(raw, student_text, correction)
                     st.image(overlay_img, use_container_width=True)
                     st.download_button(
                         "⬇️ Download marked paper", data=overlay_img,
@@ -158,11 +160,8 @@ def _render_report(correction, student_name: str, correct_text: str,
             file_name=fname, mime="application/pdf", use_container_width=True,
         )
     with col_new:
-        if st.button("✏️ New Dictée", use_container_width=True, type="secondary", key="btn_new_dictee"):
-            for k in ["history_id", "history_rec", "ocr_text_area", "correct_text_area",
-                      "_ocr_file_id", "view_mode"]:
-                st.session_state.pop(k, None)
-            st.rerun()
+        st.button("✏️ New Dictée", use_container_width=True, type="secondary",
+                  key="btn_new_dictee", on_click=_reset)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -280,8 +279,8 @@ with st.sidebar:
     st.image("docs/logo/LacDicteeLogo.png", use_container_width=True)
     st.divider()
     st.title("📋 History")
-    st.caption("Last 20 corrections")
-    records = list_corrections(limit=20)
+    st.caption("Last 20 corrections in this session")
+    records = st.session_state.setdefault("reports", [])
     if not records:
         st.info("No corrections saved yet.")
     else:
@@ -362,6 +361,30 @@ if st.session_state.get("view_mode") == "history":
 # NORMAL CORRECTION WORKFLOW
 # ══════════════════════════════════════════════════════════════════════════════
 
+modes = {"Free · Local comparison": "local"}
+if os.getenv("LACDICTEE_OLLAMA") == "1":
+    modes["Free · Local AI (Ollama)"] = "ollama"
+if os.getenv("LACDICTEE_PRO") == "1":
+    if os.getenv("ANTHROPIC_API_KEY"):
+        modes["Pro · Claude Vision"] = "claude"
+    if os.getenv("GROQ_API_KEY"):
+        modes["Pro · Groq Vision"] = "groq"
+
+provider = modes[st.radio("Correction mode", list(modes), horizontal=True)]
+vision = provider in ("groq", "claude")
+if vision:
+    st.warning(f"Reading sends the student's file to {provider.title()}. Analysis sends both texts. "
+               "Use only authorized material. API charges may apply.")
+else:
+    st.caption("Local OCR on this server. Review handwriting before scoring. "
+               "Local comparison ignores punctuation and checks spelling, accents and word order.")
+
+if provider == "ollama":
+    st.caption("Mistral suggests explanations for up to 10 spelling differences. Verify suggestions before sharing.")
+
+if "_pending_reference" in st.session_state:
+    st.session_state["correct_text_area"] = st.session_state.pop("_pending_reference")
+
 # ── Student + Exercise names ───────────────────────────────────────────────────
 col_name, col_ex = st.columns(2)
 with col_name:
@@ -396,9 +419,16 @@ with tab_upload:
     ref_upload = st.file_uploader(
         "Upload the original dictation text", type=["pdf", "txt"], key="ref_upload",
     )
-    if ref_upload:
-        with st.spinner("Extracting text…"):
-            extracted, source = _extract_reference_text(ref_upload)
+    if ref_upload and ref_upload.file_id != st.session_state.get("_ref_id"):
+        try:
+            with st.spinner("Extracting text…"):
+                extracted, source = _extract_reference_text(ref_upload)
+            if not extracted:
+                raise ValueError("Empty reference.")
+        except Exception:
+            st.error("Cannot read this reference. Remove it and paste the text, or use a smaller UTF-8 TXT or PDF (up to 5 pages).")
+            st.stop()
+        st.session_state["_ref_id"] = ref_upload.file_id
         if extracted:
             st.session_state["correct_text_area"] = extracted
             if source == "ocr":
@@ -425,71 +455,92 @@ correct_text = st.text_area(
 st.markdown("""
 <div class="step-header">
     <span class="step-badge" style="background:#7c3aed">2</span>
-    <span class="step-title">Upload student's dictation photo</span>
+    <span class="step-title">Upload or paste the student's dictation</span>
 </div>
 """, unsafe_allow_html=True)
 
 uploaded_file = st.file_uploader(
     "Take a photo or upload a scanned PDF of the student's handwritten dictation",
     type=["jpg", "jpeg", "png", "pdf"],
-    help="On mobile: tap to open camera. Supports JPG, PNG, and scanned PDF.",
+    key="student_upload",
+    help="Up to 10 MB, 16 MP or 5 PDF pages. Groq accepts one page.",
 )
 
-ocr_text = ""
+file_id = (uploaded_file.file_id, provider) if uploaded_file else None
+if st.session_state.get("_ocr_file_id") != file_id:
+    st.session_state["_ocr_file_id"] = file_id
+    st.session_state["ocr_text_area"] = ""
 
 if uploaded_file:
-    if uploaded_file.type == "application/pdf":
-        st.info(f"PDF uploaded: {uploaded_file.name}")
-    else:
-        st.image(uploaded_file, caption="Uploaded dictation", use_container_width=True)
-
-    # Cache OCR result by file identity to avoid re-running on every widget interaction
-    file_id = getattr(uploaded_file, "file_id", None) or uploaded_file.name
-    if st.session_state.get("_ocr_file_id") != file_id:
-        with st.spinner("Reading handwriting with OCR…"):
-            uploaded_file.seek(0)
-            result = extract_text_from_image(uploaded_file)
-        st.session_state["_ocr_file_id"] = file_id
-        st.session_state["_ocr_confidence"] = result.confidence
-        st.session_state["_ocr_warning"] = result.warning
-        if not st.session_state.get("ocr_text_area"):
+    try:
+        raw = uploaded_file.getvalue()
+        pages = validate_upload(raw)
+        if provider == "groq" and pages > 1:
+            st.error("Groq accepts one PDF page. Use local OCR for this file.")
+            st.stop()
+        if not raw.startswith(b"%PDF"):
+            st.image(raw, caption="Uploaded dictation", use_container_width=True)
+    except Exception:
+        st.error("Use a valid JPG, PNG or unlocked PDF up to 10 MB, 16 MP or 5 pages.")
+        st.stop()
+    if st.button("Read dictation", key="read_file"):
+        try:
+            with st.spinner("Reading dictation…"), processing_lock:
+                result = extract_text_from_image(raw, provider if vision else "local")
+            check_text(result.text)
             st.session_state["ocr_text_area"] = result.text
+            if result.warning:
+                st.warning(result.warning)
+            if not result.text.strip():
+                st.warning("No text detected. Paste the student's text below.")
+        except Exception:
+            st.warning("Could not read this file. Try a clearer photo or paste the text below.")
 
-    warning = st.session_state.get("_ocr_warning")
-    confidence = st.session_state.get("_ocr_confidence", 0)
-    if warning:
-        st.warning(warning)
-    else:
-        st.success(f"✅ OCR completed — confidence: {int(confidence * 100)}%")
+st.caption("Check the transcription against the original. Keep the student's mistakes. "
+           "Limit per text: 500 words, 4000 characters and 100 lines.")
+ocr_text = st.text_area("Student text:", height=130, key="ocr_text_area")
+try:
+    check_text(correct_text)
+    check_text(ocr_text)
+except ValueError as exc:
+    st.error(str(exc))
+    st.stop()
 
-    st.caption("Review and correct any OCR mistakes before running:")
-    ocr_text = st.text_area(
-        "Extracted student text:", height=130, key="ocr_text_area",
-    )
+if provider != "local" and ocr_text.strip() and not correct_text.strip():
+    st.warning("AI can guess a reference but may hide real mistakes.")
+    if st.button("Generate reference from student text"):
+        try:
+            guess = reconstruct_reference(ocr_text, provider)
+            check_text(guess)
+            st.session_state["_pending_reference"] = guess
+            st.rerun()
+        except Exception:
+            st.warning("Reference unavailable. Paste the original text instead.")
 
-    # AI reconstruct option (only useful if reference text is missing)
-    if not correct_text.strip():
-        with st.expander("🔮 Don't have the reference text?"):
-            st.warning("⚠️ **Lower accuracy mode** — AI guesses the reference. Results may miss real errors.")
-            if st.button("Generate reference from OCR output", use_container_width=True):
-                with st.spinner("Claude is reconstructing the reference text…"):
-                    st.session_state["correct_text_area"] = reconstruct_reference(ocr_text)
-                st.rerun()
-
-# ══════════════════════════════════════════════════════════════════════════════
-# ANALYZE button
-# ══════════════════════════════════════════════════════════════════════════════
 st.divider()
 run_disabled = not (ocr_text.strip() and correct_text.strip())
-if run_disabled and (uploaded_file or correct_text):
-    st.info("Upload a student photo and enter the reference text to run the correction.")
-
 if st.button("✅  Analyze Dictation", disabled=run_disabled,
              use_container_width=True, type="primary"):
-    with st.spinner("Claude is analysing errors…"):
-        correction = correct_dictation(student_text=ocr_text, correct_text=correct_text)
+    with st.spinner("Comparing texts…"):
+        try:
+            correction = correct_dictation(ocr_text, correct_text, provider)
+        except Exception:
+            st.warning("Analysis unavailable. Using local comparison.")
+            try:
+                correction = correct_dictation(ocr_text, correct_text, "local")
+            except ValueError as exc:
+                st.error(str(exc))
+                st.stop()
 
-    save_correction(correction, student_name, correct_text, ocr_text, exercise_name)
+    records.insert(0, CorrectionRecord(
+        id=records[0].id + 1 if records else 1, student_name=student_name,
+        exercise_name=exercise_name, correct_text=correct_text, student_text=ocr_text,
+        score=correction.score, error_count=correction.error_count,
+        total_words=correction.total_words,
+        errors_json=json.dumps([asdict(e) for e in correction.errors]),
+        created_at=datetime.now().isoformat(timespec="seconds"),
+    ))
+    del records[20:]
 
     st.markdown("""
     <div class="step-header">

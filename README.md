@@ -24,7 +24,7 @@
 
 French dictation (*dictée*) is a core exercise in French language education. Teachers spend **3–5 hours per week** manually correcting handwritten dictations — checking spelling, grammar, accents, and punctuation word by word. For a class of 25 students, this is unsustainable.
 
-**LacDictée eliminates that manual work entirely.**
+LacDictée helps teachers review a transcription against a reference. Always check the transcription before grading.
 
 ---
 
@@ -39,7 +39,7 @@ Open **[lacdictee.streamlit.app](https://lacdictee.streamlit.app)** in any brows
 1. Open **[lacdictee.streamlit.app](https://lacdictee.streamlit.app)** on your phone
 2. Tap the file uploader → your camera opens directly
 3. Photograph the student's handwritten dictation
-4. Get an instant correction report
+4. Select **Read dictation**, check the transcription and select **Analyze Dictation**
 
 **Add to home screen (optional):**
 - **iPhone:** Share → "Add to Home Screen"
@@ -49,45 +49,27 @@ The app icon appears on your home screen and opens full-screen, just like a nati
 
 ---
 
-## How It Works
+## How it works
 
-```
-Teacher photographs student's handwriting (phone or scanner)
-                ↓
-    OCR — Claude Vision / Groq Vision / Tesseract
-    extracts the handwritten text
-                ↓
-    Teacher provides the correct reference text
-                ↓
-    AI compares both texts word by word
-    identifies every error with type + explanation
-                ↓
-    Instant error report:
-    score · annotated text · annotated image · PDF download
-                ↓
-    📊 Class Analytics Dashboard
-    score distribution · error heatmap · exercise comparison
-```
+Enter a reference or choose a library exercise. Paste the student's text or upload a file and click **Read dictation**. Review the transcription before analysis. The browser sends files to the Streamlit server even in local mode.
 
----
+| Mode | Transcription | Grading |
+|---|---|---|
+| Free (default) | Tesseract French on the server | Word comparison, including accents and case. Ignores punctuation. |
+| Free with local AI | Tesseract French on the server | Local comparison with Mistral explanations for the first 10 spelling differences (Ollama, 512 output tokens) |
+| Pro preview | Claude or Groq Vision | Selected provider |
 
-## Tech Stack
+Web history and analytics use the last 20 reports in this Streamlit session. Download PDFs before closing or refreshing. Batch scripts retain their existing SQLite and automatic provider selection, which can send data to third parties including Hugging Face.
 
-| Layer | Technology | Notes |
-|-------|-----------|-------|
-| UI | Streamlit 1.44 | Multi-page, mobile-responsive |
-| Deployment | Streamlit Community Cloud | Live at lacdictee.streamlit.app |
-| OCR primary | Claude Vision (haiku-4-5) | Best for handwriting |
-| OCR fallback 1 | Groq Vision (llama-4-scout-17b) | Free, fast |
-| OCR fallback 2 | Tesseract | Offline, last resort |
-| AI Correction primary | Claude (sonnet-4-6) | Best quality |
-| AI Correction fallback | Groq (llama-3.3-70b) | Free tier |
-| AI Correction fallback 2 | Gemma-2-9B (HuggingFace) | No key needed |
-| PDF Export | fpdf2 | Downloadable error reports |
-| Analytics | Plotly | Teacher dashboard |
-| Storage | SQLite | Correction history |
+## Optional configuration
 
----
+No credentials are needed for the default mode. For local AI, install Mistral in Ollama on the same host, start Ollama and set `LACDICTEE_OLLAMA="1"`. Local AI requires adequate RAM and CPU. If AI grading fails, the app shows a warning and compares the text locally.
+
+For a private Pro pilot, set `LACDICTEE_PRO="1"` and supply `ANTHROPIC_API_KEY` and/or `GROQ_API_KEY` as server environment variables or top-level strings in Streamlit Cloud **App settings → Secrets**. For local development use an ignored .env or .streamlit/secrets.toml. GitHub Actions secrets apply to workflows. The test workflow needs no credentials.
+
+Pro exposes the configured providers to everyone with access to this instance. Keep it disabled on public deployments until authentication, quotas and billing controls are in place. Each explicit action can incur charges. Output limits are 1024 tokens per transcription, 2048 per analysis and 1024 per optional reference generation. These limits exclude input tokens and repeated requests.
+
+Uploads are limited to 10 MB per file, 16 megapixels per photo and 5 PDF pages (one for Groq Vision). Local PDF OCR renders one page at a time. Each text is limited to 4000 characters, 500 words and 100 lines.
 
 ## Run Locally
 
@@ -104,14 +86,7 @@ pip install -r requirements.txt
 # 3. Install Tesseract (macOS)
 brew install tesseract tesseract-lang
 
-# 4. Configure environment
-cp .env.example .env
-# Add GROQ_API_KEY (required) and ANTHROPIC_API_KEY (optional) to .env
-
-# 5. Check engines are ready
-python3 warmup.py
-
-# 6. Launch
+# 4. Launch
 streamlit run app.py
 ```
 
@@ -127,8 +102,11 @@ lac-dictee/
 ├── pages/
 │   └── analytics.py          # Teacher analytics dashboard
 ├── src/
-│   ├── ocr.py                # OCR pipeline (Claude → Groq → Tesseract)
-│   ├── correction.py         # AI correction with resilient provider fallback
+│   ├── ocr.py                # OCR selection and local processing
+│   ├── correction.py         # Correction selection and result parsing
+│   ├── providers/            # Claude, Groq, Ollama and Hugging Face
+│   ├── uploads.py            # File and text validation
+│   ├── local.py              # Offline reference comparison
 │   ├── pdf_export.py         # PDF report generation
 │   ├── storage.py            # SQLite persistence
 │   └── annotation.py         # Annotated image + BB overlay
