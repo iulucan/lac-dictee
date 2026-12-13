@@ -36,16 +36,18 @@ def _tesseract_ocr(image: Image.Image) -> OCRResult:
             "Tesseract is not installed. macOS: brew install tesseract tesseract-lang"
         )
 
-    words, confidences = [], []
+    lines, confidences = {}, []
+    layout = [data[k] for k in ("block_num", "par_num", "line_num") if k in data]
     for i, word in enumerate(data["text"]):
         word = word.strip()
         if word:
-            words.append(word)
-            conf = int(data["conf"][i])
-            if conf > 0:
+            line = tuple(column[i] for column in layout)
+            lines.setdefault(line, []).append(word)
+            conf = float(data["conf"][i])
+            if conf >= 0:
                 confidences.append(conf)
 
-    text = " ".join(words).strip()
+    text = "\n".join(" ".join(words) for words in lines.values())
     avg_conf = (sum(confidences) / len(confidences) / 100) if confidences else 0.0
 
     warning = (

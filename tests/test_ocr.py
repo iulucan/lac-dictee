@@ -83,3 +83,20 @@ def test_preprocess_returns_grayscale():
     img = Image.new("RGB", (100, 50), color=(200, 180, 160))
     processed = preprocess_image(img)
     assert processed.mode == "L"
+
+
+def test_tesseract_preserves_lines_and_includes_zero_confidence():
+    from src.ocr import _tesseract_ocr
+
+    data = {
+        "text": ["Le", "chat", "dort", "ici"],
+        "conf": [90, 90, 0, 0],
+        "block_num": [1, 1, 1, 2],
+        "par_num": [1, 1, 1, 1],
+        "line_num": [1, 1, 2, 1],
+    }
+    with patch("src.ocr.pytesseract.image_to_data", return_value=data):
+        result = _tesseract_ocr(Image.new("L", (100, 100)))
+    assert result.text == "Le chat\ndort\nici"
+    assert result.confidence == pytest.approx(0.45)
+    assert result.warning
