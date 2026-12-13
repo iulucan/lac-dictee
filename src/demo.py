@@ -87,6 +87,7 @@ def render_demo():
             "Results may be reused for one hour. Compare the raw reading against the handwriting."
         )
         if st.button("Read sample", key="demo_read"):
+            st.session_state.pop("_demo_reading", None)
             try:
                 with st.spinner("Reading sample…"):
                     st.session_state["_demo_reading"] = (
