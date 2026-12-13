@@ -13,6 +13,7 @@ from dataclasses import asdict
 from src.uploads import processing_lock, check_size, check_text, validate_upload, open_pdf
 from src.ocr import extract_text_from_image
 from src.local import weak_overlap
+from src.demo import show_demo
 from src.providers import apple
 from src.correction import correct_dictation, reconstruct_reference
 from src.pdf_export import generate_pdf
@@ -381,6 +382,11 @@ if st.session_state.get("view_mode") == "history":
 # ══════════════════════════════════════════════════════════════════════════════
 # NORMAL CORRECTION WORKFLOW
 # ══════════════════════════════════════════════════════════════════════════════
+
+open_demo = st.button("Try a demo · Photo or PDF", key="try_demo", use_container_width=True)
+if open_demo or (st.query_params.get("demo") == "1" and not st.session_state.get("_demo_opened")):
+    st.session_state["_demo_opened"] = True
+    show_demo()
 
 modes = {"Free · Local comparison": "local"}
 if os.getenv("LACDICTEE_OLLAMA") == "1":

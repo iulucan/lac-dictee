@@ -30,6 +30,10 @@ LacDictée helps teachers review a transcription against a reference. Always che
 
 ## Try It Now
 
+[Open the photo and PDF demo](https://lacdictee.streamlit.app/?demo=1) or select **Try a demo · Photo or PDF**. Edit the prepared transcription to compare it with the reference and download a sample report. The example score uses the edited text. **Read sample** displays raw OCR separately. Demo edits stay out of class history.
+
+The demo works without credentials. To allow hosted OCR only for the two bundled samples, set `LACDICTEE_DEMO_VISION="1"` and a server-side provider key. Keep `LACDICTEE_PRO="0"` to leave hosted processing of uploads disabled. An explicit read sends only the selected bundled document. Successful readings are cached per file and engine for one hour. This cache does not enforce a spending limit.
+
 ### Web — no installation needed
 
 Open **[lacdictee.streamlit.app](https://lacdictee.streamlit.app)** in any browser.

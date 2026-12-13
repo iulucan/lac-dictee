@@ -1,0 +1,153 @@
+"""Self-contained sample viewer. Only fixed bundled documents can reach OCR."""
+
+import io
+import os
+from pathlib import Path
+
+import streamlit as st
+from PIL import Image
+
+from .local import compare
+from .ocr import extract_text_from_image
+from .pdf_export import generate_pdf
+from .providers import apple
+from .uploads import open_pdf, processing_lock
+
+DATA = Path(__file__).resolve().parents[1] / "data"
+SAMPLES = {"Photo (JPG)": "photo.jpg", "Scan (PDF)": "scan.pdf"}
+TRANSCRIPT = """Il est petit, grand ou gros.
+Il est blanc, marron, verre, rouge, noire ou orange.
+Il est très bon, mais il peu-etre dangerous.
+Il peut habite à Paris.
+C'est le champignon."""
+
+
+def engines():
+    options = {"Tesseract": "local"}
+    if apple.available():
+        options["Apple Vision"] = "apple"
+    if os.getenv("LACDICTEE_DEMO_VISION") == "1":
+        if os.getenv("ANTHROPIC_API_KEY"):
+            options["Claude Vision"] = "claude"
+        if os.getenv("GROQ_API_KEY"):
+            options["Groq Vision"] = "groq"
+    return options
+
+
+def sample_bytes(sample):
+    return (DATA / "demo" / "quick" / SAMPLES[sample]).read_bytes()
+
+
+@st.cache_data(max_entries=2, show_spinner=False)
+def preview(sample):
+    raw = sample_bytes(sample)
+    with processing_lock:
+        if raw.startswith(b"%PDF"):
+            with open_pdf(raw) as doc:
+                raw = doc[0].get_pixmap(dpi=140).tobytes("png")
+        with Image.open(io.BytesIO(raw)) as image:
+            # Both approved pages have a large blank area below the writing.
+            image.thumbnail((1400, 2100))
+            crop = image.crop((0, 0, image.width, int(image.height * 0.42)))
+            buf = io.BytesIO()
+            crop.save(buf, format="JPEG", quality=93)
+            return buf.getvalue()
+
+
+@st.cache_data(max_entries=8, ttl=3600, show_spinner=False)
+def read_sample(sample, engine):
+    if engine not in engines().values():
+        raise ValueError("Unavailable demo engine")
+    raw = sample_bytes(sample)
+    if engine in ("claude", "groq"):
+        result = extract_text_from_image(raw, engine)
+    else:
+        with processing_lock:
+            result = extract_text_from_image(raw, engine)
+    if not result.text.strip():
+        raise ValueError("Empty transcription")
+    return result.text
+
+
+def render_demo():
+    sample = st.radio(
+        "Choose a sample", list(SAMPLES), horizontal=True, key="demo_sample"
+    )
+    st.image(preview(sample), use_container_width=True)
+    st.caption("Two views of the same page. The scan cuts off part of the second line.")
+    with st.expander("Try OCR on this sample"):
+        options = engines()
+        name = st.selectbox("OCR engine", list(options), key="demo_engine")
+        engine = options[name]
+        if engine in ("groq", "claude"):
+            st.caption(
+                f"Only the selected demo file goes to {name}. API charges may apply."
+            )
+        st.caption(
+            "Results may be reused for one hour. Compare the raw reading against the handwriting."
+        )
+        if st.button("Read sample", key="demo_read"):
+            try:
+                with st.spinner("Reading sample…"):
+                    st.session_state["_demo_reading"] = (
+                        sample,
+                        engine,
+                        read_sample(sample, engine),
+                    )
+            except Exception:
+                st.warning(
+                    "Reading failed. Try another engine or use the prepared text below."
+                )
+
+        reading = st.session_state.get("_demo_reading")
+        if reading and reading[:2] == (sample, engine):
+            st.text(reading[2])
+
+    reference = (
+        (DATA / "samples" / "A1_champignons.txt").read_text(encoding="utf-8").strip()
+    )
+    st.caption(
+        "The editable example below was transcribed by hand from the photo. "
+        "The title is excluded. Try changing “habite” to “habiter” to see the score update."
+    )
+    left, right = st.columns(2)
+    text = left.text_area(
+        "Example transcription", TRANSCRIPT, height=180, max_chars=4000, key="demo_text"
+    )
+    right.text_area(
+        "Reference", reference, height=180, disabled=True, key="demo_reference"
+    )
+    try:
+        result = compare(text, reference)
+    except ValueError as exc:
+        st.info(str(exc))
+        return
+    st.subheader(f"Example score · {result.score}/100")
+    st.caption(
+        f"{result.error_count} differences · {result.total_words} reference words · "
+        "Local comparison only. No entry in class history."
+    )
+    if result.errors:
+        st.table(
+            [
+                {
+                    "Written": e.wrong or "—",
+                    "Expected": e.correct or "—",
+                    "Difference": e.type.replace("_", " "),
+                }
+                for e in result.errors
+            ]
+        )
+    st.download_button(
+        "Download example report",
+        generate_pdf(result, "Demo", reference),
+        file_name="lacdictee-demo.pdf",
+        mime="application/pdf",
+        key="demo_download",
+        on_click="ignore",
+    )
+
+
+@st.dialog("Try LacDictée · Les champignons", width="large")
+def show_demo():
+    render_demo()
