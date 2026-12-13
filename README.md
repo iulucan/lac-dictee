@@ -30,7 +30,7 @@ LacDictée helps teachers review a transcription against a reference. Always che
 
 ## Try It Now
 
-[Open the photo and PDF demo](https://lacdictee.streamlit.app/?demo=1) or select **Try a demo · Photo or PDF**. Edit the prepared transcription to compare it with the reference and download a sample report. The example score uses the edited text. **Read sample** displays raw OCR separately. Demo edits stay out of class history.
+[Open the photo and PDF demo](https://lacdictee.streamlit.app/?demo=1) or select **Try a demo · Photo or PDF**. Edit the prepared transcription to compare it with the reference and download a sample report. The example score uses the edited text. Select **Try OCR on this sample** to run PaddleOCR v6 or Tesseract. A separate checkbox shows a recorded Apple Vision reading. **Read sample** runs a server engine or retrieves its cached result. Both readings are compared to the fixed manual transcription, preserving student mistakes. The word edit count ignores the title, case and punctuation between words. It counts insertions, deletions and substitutions. The demo warns above one edit per three words as a review heuristic. It skips counting when the expected heading and five lines cannot be identified by line count. Demo edits stay out of class history.
 
 The demo works without credentials. To allow hosted OCR only for the two bundled samples, set `LACDICTEE_DEMO_VISION="1"` and a server-side provider key. Keep `LACDICTEE_PRO="0"` to leave hosted processing of uploads disabled. An explicit read sends only the selected bundled document. Successful readings are cached per file and engine for one hour. This cache does not enforce a spending limit.
 
@@ -59,15 +59,15 @@ Enter a reference or choose a library exercise. Paste the student's text or uplo
 
 | Mode | Transcription | Grading |
 |---|---|---|
-| Free (default) | Tesseract French on the server | Word comparison, including accents and case. Ignores punctuation. |
-| Free with local AI | Tesseract French on the server | Local comparison with Mistral explanations for the first 10 spelling differences (Ollama, 512 output tokens) |
+| Free (default) | PaddleOCR v6 on the server | Word comparison, including accents and case. Ignores punctuation. |
+| Free with local AI | PaddleOCR v6 on the server | Local comparison with Mistral explanations for the first 10 spelling differences (Ollama, 512 output tokens) |
 | Pro preview | Claude or Groq Vision | Selected provider |
 
 Web history and analytics use the last 20 reports in this Streamlit session. Download PDFs before closing or refreshing. Batch scripts retain their existing SQLite and automatic provider selection, which can send data to third parties including Hugging Face.
 
 ### Reviewing handwritten work
 
-On macOS with PyObjC Vision installed, choose Apple Vision or Tesseract after uploading a file. Apple Vision runs on the server Mac with language correction disabled. Linux deployments use Tesseract for local OCR. If enhanced contrast yields no text, Tesseract retries in grayscale.
+Student uploads use [PP-OCRv6 small](models/ppocr/README.md) by default. The server runs the bundled models on CPU without sending the page to an API. Detection and recognition never receive the reference. Verify reading order, accents and similar letters before scoring. Tesseract remains selectable. Apple Vision is available on a server Mac with PyObjC Vision installed. If enhanced contrast yields no text, Tesseract retries in grayscale.
 
 Use **Exclude first line (title)** only when the title is outside the reference. You can restore it before grading. Verify every line against the original, then confirm the transcription. A low overlap warning can also indicate the wrong reference. Changing the transcription resets confirmation.
 

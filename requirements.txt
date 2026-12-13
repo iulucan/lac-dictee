@@ -9,6 +9,7 @@ gradio_client>=1.5.0
 
 # Image processing
 opencv-python-headless>=4.9.0
+onnxruntime>=1.23.2,<2
 numpy>=1.24.0
 
 # AI

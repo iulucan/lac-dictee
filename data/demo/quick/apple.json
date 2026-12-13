@@ -1,0 +1,10 @@
+{
+  "photo.jpg": {
+    "sha256": "a98fa0891119d841efeac6a7dee629675047b4d1f4c19b9740562fce03ed45ea",
+    "text": "Champignons sur rue\nll est petit, grand, ou gros•\nIl est blanc, marron, verre, rouge, noire on orange.\nIl est très bon, mais il paretre danperous.\nIl peut habite à Paris •\nC'est le champignen."
+  },
+  "scan.pdf": {
+    "sha256": "d3564956054ef8a99e6419f80a7581ac768466f5539fa180e2c1d77f7e4ae33b",
+    "text": "Chempignons sur rue\nllest petit, grand, ou gros.\nIl est blanc, marron, verre, rouge, noire ou ornya\nIl est tiès bon, mais il puetre danperous.\nII peut habite à Paris ,\nC'est le champignon."
+  }
+}
