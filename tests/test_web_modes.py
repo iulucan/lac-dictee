@@ -87,3 +87,39 @@ def test_ollama_preserves_score_and_accent_explanation():
         assert "accent" in result.errors[0].explanation
         assert "Check the ending" in result.errors[1].explanation
         assert chat.call_args.args[2] == 512
+
+
+def test_photo_requires_review_after_reading_and_editing():
+    from types import SimpleNamespace
+    from src.ocr import OCRResult
+
+    upload = SimpleNamespace(file_id="photo", getvalue=lambda: b"%PDF")
+    with (
+        patch(
+            "streamlit.file_uploader",
+            side_effect=lambda *a, **kw: upload
+            if kw["key"] == "student_upload"
+            else None,
+        ),
+        patch("src.uploads.validate_upload", return_value=1),
+        patch(
+            "src.ocr.extract_text_from_image",
+            return_value=OCRResult("Char pignons sur FUe", 0.94),
+        ),
+    ):
+        app = AppTest.from_file("app.py", default_timeout=60).run()
+        app.text_area(key="correct_text_area").input("Il est petit, grand ou gros.")
+        app.button(key="read_file").click().run()
+        assert not app.exception
+        assert any("share few words" in w.value for w in app.warning)
+
+        def blocked():
+            return next(b for b in app.button if "Analyze" in b.label).disabled
+
+        assert blocked()
+        app.checkbox(key="transcription_verified").check().run()
+        assert not blocked()
+        app.text_area(key="ocr_text_area").input("Il est petit grand ou gros").run()
+        assert not app.exception and blocked()
+        assert not app.warning
+        assert app.session_state["reports"] == []
