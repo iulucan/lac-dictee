@@ -100,3 +100,22 @@ def test_tesseract_preserves_lines_and_includes_zero_confidence():
     assert result.text == "Le chat\ndort\nici"
     assert result.confidence == pytest.approx(0.45)
     assert result.warning
+
+
+def test_retry_blank_page_with_original_gray():
+    with patch(
+        "src.ocr._tesseract_ocr",
+        side_effect=[OCRResult("", 0.0), OCRResult("Il est", 0.9)],
+    ) as engine:
+        result = extract_text_from_image(make_test_image(), "local")
+    assert result.text == "Il est"
+    assert engine.call_count == 2
+    assert result.warning
+
+
+def test_select_apple_without_tesseract():
+    with patch(
+        "src.ocr.apple.recognize", return_value=OCRResult("Bonjour", 0.8)
+    ) as read:
+        assert extract_text_from_image(make_test_image(), "apple").text == "Bonjour"
+        read.assert_called_once()
