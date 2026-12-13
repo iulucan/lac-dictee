@@ -5,7 +5,6 @@ import streamlit as st
 import plotly.graph_objects as go
 import plotly.express as px
 import pandas as pd
-from src.storage import list_all_corrections
 
 st.set_page_config(page_title="Class Analytics", page_icon="📊", layout="wide")
 
@@ -57,7 +56,8 @@ def exercise_label(correct_text: str) -> str:
 st.title("📊 Class Analytics Dashboard")
 st.caption("Teacher view — score distribution and error analysis")
 
-all_records = list_all_corrections()
+all_records = st.session_state.get("reports", [])
+st.caption("Last 20 corrections in this session")
 if not all_records:
     st.warning("No corrections found yet. Run at least one correction first.")
     st.stop()
