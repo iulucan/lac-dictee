@@ -494,8 +494,10 @@ uploaded_file = st.file_uploader(
 )
 
 engine = provider if vision else "local"
-if uploaded_file and not vision and apple.available():
-    options = {"Apple Vision (on this Mac)": "apple", "Tesseract": "local"}
+if uploaded_file and not vision:
+    options = {"PaddleOCR v6 · handwriting": "paddle", "Tesseract": "local"}
+    if apple.available():
+        options["Apple Vision (on this Mac)"] = "apple"
     engine = options[st.radio("Text recognition", list(options), horizontal=True)]
 file_id = (uploaded_file.file_id, provider) if uploaded_file else None
 if st.session_state.get("_ocr_file_id") != file_id:
@@ -528,7 +530,7 @@ if uploaded_file:
             if not result.text.strip():
                 st.warning("No text detected. Paste the student's text below.")
         except Exception:
-            st.warning("Could not read this file. Try a clearer photo or paste the text below.")
+            st.warning("Could not read this file. Try another engine, crop the photo or paste the text below.")
 
 st.caption("Check the transcription against the original. Keep the student's mistakes. "
            "Limit per text: 500 words, 4000 characters and 100 lines.")

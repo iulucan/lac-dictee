@@ -24,7 +24,7 @@ C'est le champignon."""
 
 
 def engines():
-    options = {"Tesseract": "local"}
+    options = {"PaddleOCR v6": "paddle", "Tesseract": "local"}
     if apple.available():
         options["Apple Vision"] = "apple"
     if os.getenv("LACDICTEE_DEMO_VISION") == "1":
@@ -97,23 +97,12 @@ def render_demo():
     )
     st.image(preview(sample), use_container_width=True)
     st.caption("Two views of the same page. The scan cuts off part of the second line.")
-    with st.expander("Compare handwriting recognition"):
+    with st.expander("Try OCR on this sample", expanded=True):
         st.caption(
-            "These differences measure OCR, not student mistakes. The comparison ignores the title, capitalization and punctuation between words."
+            "The word count below measures how much the reading differs from the manual transcription. It ignores the title, capitalization and punctuation between words."
         )
-        saved = saved_apple_text(SAMPLES[sample], sample_bytes(sample))
-        if saved:
-            _reading("Apple Vision · saved on a Mac on 14 Dec 2026", saved)
-            st.caption(
-                "This recorded result applies only to this sample. Apple Vision requires a Mac for new readings."
-            )
-        st.divider()
         options = engines()
-        if len(options) == 1:
-            name = next(iter(options))
-            st.markdown(f"**Run {name} on this server**")
-        else:
-            name = st.selectbox("OCR engine", list(options), key="demo_engine")
+        name = st.selectbox("OCR engine", list(options), key="demo_engine")
         engine = options[name]
         if engine in ("groq", "claude"):
             st.caption(
@@ -139,6 +128,15 @@ def render_demo():
         reading = st.session_state.get("_demo_reading")
         if reading and reading[:2] == (sample, engine):
             _reading(f"{name} · server result", reading[2])
+
+        saved = saved_apple_text(SAMPLES[sample], sample_bytes(sample))
+        if saved and st.checkbox(
+            "Compare with a recorded Apple Vision result", key="demo_saved"
+        ):
+            _reading("Apple Vision · saved on a Mac on 14 Dec 2026", saved)
+            st.caption(
+                "This recorded result applies only to this sample. Apple Vision requires a Mac for new readings."
+            )
 
     reference = (
         (DATA / "samples" / "A1_champignons.txt").read_text(encoding="utf-8").strip()
