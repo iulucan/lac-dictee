@@ -6,6 +6,7 @@ Level 2: Annotated image (Pillow rendered, teacher red-pen style)
 """
 
 import io
+from html import escape
 import re
 import cv2
 import numpy as np
@@ -59,7 +60,7 @@ def generate_annotated_html(student_text: str, correction: CorrectionResult) -> 
     Wrong words: red strikethrough + correct word in green.
     """
     if not correction.errors:
-        return f"<p style='font-size:16px;line-height:2'>{student_text}</p>"
+        return f"<p style='font-size:16px;line-height:2'>{escape(student_text)}</p>"
 
     error_map = _build_error_map(correction.errors)
     tokens = _tokenize(student_text)
@@ -78,12 +79,12 @@ def generate_annotated_html(student_text: str, correction: CorrectionResult) -> 
             color = _ERROR_COLORS.get(etype, _DEFAULT_COLOR)
             label = _LEGEND.get(etype, etype)
             html_parts.append(
-                f'<span title="{label}" style="color:{color};text-decoration:line-through">{token}</span>'
-                f'<sup style="color:#27ae60;font-size:11px;margin-left:2px"><b>{correct}</b></sup> '
+                f'<span title="{escape(label)}" style="color:{color};text-decoration:line-through">{escape(token)}</span>'
+                f'<sup style="color:#27ae60;font-size:11px;margin-left:2px"><b>{escape(correct)}</b></sup> '
             )
             used.add(clean)
         else:
-            html_parts.append(f"{token} ")
+            html_parts.append(f"{escape(token)} ")
 
     html_parts.append("</p>")
 
@@ -236,11 +237,11 @@ def _get_word_boxes_tesseract(img_pil: Image.Image) -> list[list[dict]]:
     try:
         data = pytesseract.image_to_data(
             _preprocess_for_tesseract(img_pil),
-            lang="fra",
+            lang="fra", timeout=20,
             output_type=pytesseract.Output.DICT,
             config="--psm 6 --oem 3",   # PSM 6: uniform block
         )
-    except pytesseract.TesseractNotFoundError:
+    except (pytesseract.TesseractNotFoundError, RuntimeError):
         return []
 
     # Minimum box size scaled to image: words should be at least img_width/120
