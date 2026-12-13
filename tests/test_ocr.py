@@ -6,7 +6,7 @@ network calls or system dependencies in CI.
 
 import io
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 from PIL import Image
 from src.ocr import extract_text_from_image, preprocess_image, OCRResult
 
@@ -28,12 +28,10 @@ MOCK_TESS_DATA = {
 MOCK_INFINITY_RESULT = OCRResult(text="Le chat mange", confidence=0.88, warning="")
 
 
-def _patch_all_engines(mock_infinity_result=MOCK_INFINITY_RESULT):
-    """Return a combined context that mocks both external OCR engines."""
-    return (
-        patch("src.ocr._infinity_parser_ocr", return_value=mock_infinity_result),
-        patch("src.ocr.pytesseract.image_to_data"),
-    )
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
 
 
 def test_extract_returns_ocr_result():

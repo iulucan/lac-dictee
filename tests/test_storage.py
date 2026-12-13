@@ -1,20 +1,13 @@
 """Tests for src/storage.py"""
 
-import os
 import pytest
-from pathlib import Path
 from src.correction import CorrectionResult, DictationError
-from src.storage import save_correction, list_corrections, get_correction, DB_PATH
+from src.storage import save_correction, list_corrections, get_correction
 
 
 @pytest.fixture(autouse=True)
-def clean_db():
-    """Remove test DB before and after each test."""
-    if DB_PATH.exists():
-        DB_PATH.unlink()
-    yield
-    if DB_PATH.exists():
-        DB_PATH.unlink()
+def clean_db(tmp_path, monkeypatch):
+    monkeypatch.setattr("src.storage.DB_PATH", tmp_path / "corrections.db")
 
 
 def _result():
