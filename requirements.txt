@@ -27,3 +27,6 @@ plotly>=5.0.0
 
 # Data
 # sqlite3 is built-in to Python
+
+# Optional local macOS OCR
+pyobjc-framework-Vision>=10; sys_platform == "darwin"

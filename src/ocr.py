@@ -7,7 +7,7 @@ import fitz
 import pytesseract
 from PIL import Image, ImageFilter, ImageEnhance, ImageOps
 
-from .providers import claude, groq
+from .providers import apple, claude, groq
 from .providers.common import OCRResult
 from .providers.huggingface import _infinity_parser_ocr
 from .uploads import open_pdf, validate_upload
@@ -36,16 +36,18 @@ def _tesseract_ocr(image: Image.Image) -> OCRResult:
             "Tesseract is not installed. macOS: brew install tesseract tesseract-lang"
         )
 
-    words, confidences = [], []
+    lines, confidences = {}, []
+    layout = [data[k] for k in ("block_num", "par_num", "line_num") if k in data]
     for i, word in enumerate(data["text"]):
         word = word.strip()
         if word:
-            words.append(word)
-            conf = int(data["conf"][i])
-            if conf > 0:
+            line = tuple(column[i] for column in layout)
+            lines.setdefault(line, []).append(word)
+            conf = float(data["conf"][i])
+            if conf >= 0:
                 confidences.append(conf)
 
-    text = " ".join(words).strip()
+    text = "\n".join(" ".join(words) for words in lines.values())
     avg_conf = (sum(confidences) / len(confidences) / 100) if confidences else 0.0
 
     warning = (
@@ -56,18 +58,30 @@ def _tesseract_ocr(image: Image.Image) -> OCRResult:
     return OCRResult(text=text, confidence=avg_conf, warning=warning)
 
 
-def local_ocr(raw):
+def _read_page(image, engine):
+    if engine == "apple":
+        return apple.recognize(image)
+    result = _tesseract_ocr(preprocess_image(image))
+    if not result.text:
+        # Contrast enhancement can erase faint pen strokes on scanned pages.
+        result = _tesseract_ocr(image.convert("L"))
+        if result.text:
+            result.warning = "Only the grayscale scan produced text. Check every line."
+    return result
+
+
+def local_ocr(raw, engine="local"):
     if not raw.startswith(b"%PDF"):
         with Image.open(io.BytesIO(raw)) as image:
             image.thumbnail((2500, 2500))
-            return _tesseract_ocr(preprocess_image(ImageOps.exif_transpose(image)))
+            return _read_page(ImageOps.exif_transpose(image), engine)
 
     results = []
     with open_pdf(raw) as doc:
         for page in doc:
             pix = page.get_pixmap(dpi=150, colorspace=fitz.csGRAY)
             image = Image.frombytes("L", (pix.width, pix.height), pix.samples)
-            results.append(_tesseract_ocr(preprocess_image(image)))
+            results.append(_read_page(image, engine))
     return OCRResult(
         "\n".join(r.text for r in results).strip(),
         sum(r.confidence for r in results) / len(results),
@@ -81,7 +95,9 @@ def extract_text_from_image(file, provider="auto") -> OCRResult:
     """The web UI always supplies an explicit provider. Auto is for batch scripts."""
     raw = file.read() if hasattr(file, "read") else file
     validate_upload(raw)
-    engines = {"local": local_ocr, "claude": claude.vision, "groq": groq.vision}
+    if provider in ("local", "apple"):
+        return local_ocr(raw, provider)
+    engines = {"claude": claude.vision, "groq": groq.vision}
     if provider != "auto":
         return engines[provider](raw)
     for key, engine in [

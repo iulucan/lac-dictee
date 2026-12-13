@@ -19,6 +19,16 @@ def _plain(word):
     )
 
 
+def weak_overlap(student, reference):
+    """Flag mismatches for review without changing the transcription or grade."""
+    actual = _words(student.casefold())
+    expected = _words(reference.casefold())
+    return (
+        bool(expected)
+        and SequenceMatcher(None, actual, expected, autojunk=False).ratio() < 0.5
+    )
+
+
 def compare(student, reference):
     from src.correction import CorrectionResult, DictationError
 
