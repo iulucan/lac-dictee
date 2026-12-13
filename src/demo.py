@@ -8,6 +8,7 @@ import streamlit as st
 from PIL import Image
 
 from .local import compare
+from .demo_quality import saved_apple_text, word_edits
 from .ocr import extract_text_from_image
 from .pdf_export import generate_pdf
 from .providers import apple
@@ -69,15 +70,50 @@ def read_sample(sample, engine):
     return result.text
 
 
+def _reading(label, text):
+    st.markdown(f"**{label}**")
+    st.text(text)
+    lines = [line for line in text.splitlines() if line.strip()]
+    # These two documents contain a heading and five lines of dictation.
+    if len(lines) != 6:
+        st.warning(
+            "The page layout was not recognized. Check the title and all five lines before grading."
+        )
+        return
+    edits, count = word_edits(" ".join(lines[1:]), TRANSCRIPT)
+    message = f"{edits} word edits against the {count}-word manual transcription."
+    if edits > count / 3:
+        st.warning(
+            message
+            + " Too many differences for reliable grading. Check against the image."
+        )
+    else:
+        st.caption(message)
+
+
 def render_demo():
     sample = st.radio(
         "Choose a sample", list(SAMPLES), horizontal=True, key="demo_sample"
     )
     st.image(preview(sample), use_container_width=True)
     st.caption("Two views of the same page. The scan cuts off part of the second line.")
-    with st.expander("Try OCR on this sample"):
+    with st.expander("Compare handwriting recognition"):
+        st.caption(
+            "These differences measure OCR, not student mistakes. The comparison ignores the title, capitalization and punctuation between words."
+        )
+        saved = saved_apple_text(SAMPLES[sample], sample_bytes(sample))
+        if saved:
+            _reading("Apple Vision · saved on a Mac on 14 Dec 2026", saved)
+            st.caption(
+                "This recorded result applies only to this sample. Apple Vision requires a Mac for new readings."
+            )
+        st.divider()
         options = engines()
-        name = st.selectbox("OCR engine", list(options), key="demo_engine")
+        if len(options) == 1:
+            name = next(iter(options))
+            st.markdown(f"**Run {name} on this server**")
+        else:
+            name = st.selectbox("OCR engine", list(options), key="demo_engine")
         engine = options[name]
         if engine in ("groq", "claude"):
             st.caption(
@@ -102,7 +138,7 @@ def render_demo():
 
         reading = st.session_state.get("_demo_reading")
         if reading and reading[:2] == (sample, engine):
-            st.text(reading[2])
+            _reading(f"{name} · server result", reading[2])
 
     reference = (
         (DATA / "samples" / "A1_champignons.txt").read_text(encoding="utf-8").strip()

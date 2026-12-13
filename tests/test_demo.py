@@ -55,8 +55,25 @@ def test_sample_ocr_sends_only_selected_asset(monkeypatch, tmp_path):
         assert not app.exception
         ocr.assert_called_once_with(demo.sample_bytes("Scan (PDF)"), "groq")
         assert app.text_area(key="demo_text").value == "Private edits"
-        assert app.text[0].value == "raw text"
+        assert app.text[-1].value == "raw text"
         app.radio(key="demo_sample").set_value("Photo (JPG)").run()
-        assert not app.text
+        assert all(t.value != "raw text" for t in app.text)
         ocr.assert_called_once()
     demo.read_sample.clear()
+
+
+@pytest.mark.parametrize("sample,expected", [("Photo (JPG)", 5), ("Scan (PDF)", 7)])
+def test_saved_ocr_matches_the_selected_document(sample, expected):
+    from src.demo_quality import saved_apple_text, word_edits
+
+    name = demo.SAMPLES[sample]
+    assert saved_apple_text(name, b"different image") is None
+    text = saved_apple_text(name, demo.sample_bytes(sample))
+    assert word_edits(text.partition("\n")[2], demo.TRANSCRIPT) == (expected, 31)
+
+
+def test_word_edits_keep_handwritten_errors():
+    from src.demo_quality import word_edits
+
+    assert word_edits("IL peut habite à Paris.", "Il peut habite à Paris") == (0, 5)
+    assert word_edits("Il peut habiter a Paris", "Il peut habite à Paris") == (2, 5)
