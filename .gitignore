@@ -64,3 +64,7 @@ logs/
 
 # Bootcamp-specific docs (stay local, not in public repo)
 docs/team/
+
+# Only the two approved, metadata-stripped demo assets
+!data/demo/quick/photo.jpg
+!data/demo/quick/scan.pdf
