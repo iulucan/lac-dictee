@@ -7,7 +7,7 @@ import fitz
 import pytesseract
 from PIL import Image, ImageFilter, ImageEnhance, ImageOps
 
-from .providers import apple, claude, groq
+from .providers import apple, claude, groq, paddle
 from .providers.common import OCRResult
 from .providers.huggingface import _infinity_parser_ocr
 from .uploads import open_pdf, validate_upload
@@ -59,6 +59,8 @@ def _tesseract_ocr(image: Image.Image) -> OCRResult:
 
 
 def _read_page(image, engine):
+    if engine == "paddle":
+        return paddle.recognize(image)
     if engine == "apple":
         return apple.recognize(image)
     result = _tesseract_ocr(preprocess_image(image))
@@ -95,7 +97,7 @@ def extract_text_from_image(file, provider="auto") -> OCRResult:
     """The web UI always supplies an explicit provider. Auto is for batch scripts."""
     raw = file.read() if hasattr(file, "read") else file
     validate_upload(raw)
-    if provider in ("local", "apple"):
+    if provider in ("local", "apple", "paddle"):
         return local_ocr(raw, provider)
     engines = {"claude": claude.vision, "groq": groq.vision}
     if provider != "auto":
