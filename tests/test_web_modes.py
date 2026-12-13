@@ -104,7 +104,7 @@ def test_photo_requires_review_after_reading_and_editing():
         patch("src.uploads.validate_upload", return_value=1),
         patch(
             "src.ocr.extract_text_from_image",
-            return_value=OCRResult("Char pignons sur FUe", 0.94),
+            return_value=OCRResult("Titre\nChar pignons sur FUe", 0.94),
         ),
     ):
         app = AppTest.from_file("app.py", default_timeout=60).run()
@@ -117,6 +117,13 @@ def test_photo_requires_review_after_reading_and_editing():
             return next(b for b in app.button if "Analyze" in b.label).disabled
 
         assert blocked()
+        app.checkbox(key="transcription_verified").check().run()
+        assert not blocked()
+        next(b for b in app.button if "Exclude first" in b.label).click().run()
+        assert blocked()
+        assert app.text_area(key="ocr_text_area").value == "Char pignons sur FUe"
+        next(b for b in app.button if "Restore first" in b.label).click().run()
+        assert app.text_area(key="ocr_text_area").value.startswith("Titre\n")
         app.checkbox(key="transcription_verified").check().run()
         assert not blocked()
         app.text_area(key="ocr_text_area").input("Il est petit grand ou gros").run()

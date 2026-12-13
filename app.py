@@ -13,6 +13,7 @@ from dataclasses import asdict
 from src.uploads import processing_lock, check_size, check_text, validate_upload, open_pdf
 from src.ocr import extract_text_from_image
 from src.local import weak_overlap
+from src.providers import apple
 from src.correction import correct_dictation, reconstruct_reference
 from src.pdf_export import generate_pdf
 from src.storage import CorrectionRecord
@@ -57,10 +58,23 @@ def _clear_review():
     st.session_state.pop("_read_warning", None)
 
 
+def _remove_heading():
+    first, _, body = st.session_state["ocr_text_area"].partition("\n")
+    st.session_state["_heading"] = first
+    st.session_state["ocr_text_area"] = body
+    _clear_review()
+
+
+def _restore_heading():
+    heading = st.session_state.pop("_heading")
+    st.session_state["ocr_text_area"] = heading + "\n" + st.session_state["ocr_text_area"]
+    _clear_review()
+
+
 def _reset():
     _clear_review()
     for key in ("history_id", "history_rec", "view_mode", "ocr_text_area",
-                "correct_text_area", "_ocr_file_id", "_ref_id", "student_upload",
+                "correct_text_area", "_ocr_file_id", "_heading", "_ref_id", "student_upload",
                 "ref_upload", "student_name", "exercise_name", "_pending_reference"):
         st.session_state.pop(key, None)
 
@@ -473,9 +487,14 @@ uploaded_file = st.file_uploader(
     help="Up to 10 MB, 16 MP or 5 PDF pages. Groq accepts one page.",
 )
 
+engine = provider if vision else "local"
+if uploaded_file and not vision and apple.available():
+    options = {"Apple Vision (on this Mac)": "apple", "Tesseract": "local"}
+    engine = options[st.radio("Text recognition", list(options), horizontal=True)]
 file_id = (uploaded_file.file_id, provider) if uploaded_file else None
 if st.session_state.get("_ocr_file_id") != file_id:
     _clear_review()
+    st.session_state.pop("_heading", None)
     st.session_state["_ocr_file_id"] = file_id
     st.session_state["ocr_text_area"] = ""
 
@@ -495,8 +514,9 @@ if uploaded_file:
         _clear_review()
         try:
             with st.spinner("Reading dictation…"), processing_lock:
-                result = extract_text_from_image(raw, provider if vision else "local")
+                result = extract_text_from_image(raw, engine)
             check_text(result.text)
+            st.session_state.pop("_heading", None)
             st.session_state["ocr_text_area"] = result.text
             st.session_state["_read_warning"] = result.warning
             if not result.text.strip():
@@ -508,6 +528,11 @@ st.caption("Check the transcription against the original. Keep the student's mis
            "Limit per text: 500 words, 4000 characters and 100 lines.")
 if uploaded_file and st.session_state.get("_read_warning"):
     st.warning(st.session_state["_read_warning"])
+if uploaded_file:
+    if "_heading" in st.session_state:
+        st.button("Restore first line", on_click=_restore_heading)
+    elif "\n" in st.session_state.get("ocr_text_area", "").strip():
+        st.button("Exclude first line (title)", on_click=_remove_heading)
 ocr_text = st.text_area("Student text:", height=180, key="ocr_text_area", on_change=_clear_review)
 try:
     check_text(correct_text)

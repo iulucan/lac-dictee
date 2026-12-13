@@ -61,6 +61,12 @@ Enter a reference or choose a library exercise. Paste the student's text or uplo
 
 Web history and analytics use the last 20 reports in this Streamlit session. Download PDFs before closing or refreshing. Batch scripts retain their existing SQLite and automatic provider selection, which can send data to third parties including Hugging Face.
 
+### Reviewing handwritten work
+
+On macOS with PyObjC Vision installed, choose Apple Vision or Tesseract after uploading a file. Apple Vision runs on the server Mac with language correction disabled. Linux deployments use Tesseract for local OCR. If enhanced contrast yields no text, Tesseract retries in grayscale.
+
+Use **Exclude first line (title)** only when the title is outside the reference. You can restore it before grading. Verify every line against the original, then confirm the transcription. A low overlap warning can also indicate the wrong reference. Changing the transcription resets confirmation.
+
 ## Optional configuration
 
 No credentials are needed for the default mode. For local AI, install Mistral in Ollama on the same host, start Ollama and set `LACDICTEE_OLLAMA="1"`. Local AI requires adequate RAM and CPU. If AI grading fails, the app shows a warning and compares the text locally.
