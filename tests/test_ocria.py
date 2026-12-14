@@ -55,3 +55,18 @@ def test_timeout_cancels_job_and_cleans_file(monkeypatch):
         ocria.transcribe_sample("Photo (JPG)")
     client.submit.return_value.cancel.assert_called_once()
     assert not paths[0].exists()
+
+
+def test_multipage_upload_rejected_before_network(monkeypatch):
+    import fitz
+    from src.ocr import extract_text_from_image
+
+    factory = Mock()
+    monkeypatch.setattr(ocria, "Client", factory)
+    with fitz.open() as doc:
+        doc.new_page()
+        doc.new_page()
+        with pytest.raises(ValueError, match="one PDF page"):
+            extract_text_from_image(doc.tobytes(), "ocria")
+    factory.assert_not_called()
+
