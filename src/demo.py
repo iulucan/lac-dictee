@@ -11,7 +11,7 @@ from .local import compare
 from .demo_quality import saved_apple_text, word_edits
 from .ocr import extract_text_from_image
 from .pdf_export import generate_pdf
-from .providers import apple
+from .providers import apple, ocria
 from .uploads import open_pdf, processing_lock
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -24,7 +24,11 @@ C'est le champignon."""
 
 
 def engines():
-    options = {"PaddleOCR v6": "paddle", "Tesseract": "local"}
+    options = {
+        "PaddleOCR v6": "paddle",
+        "OCRia-1 · experimental demo": "ocria",
+        "Tesseract": "local",
+    }
     if apple.available():
         options["Apple Vision"] = "apple"
     if os.getenv("LACDICTEE_DEMO_VISION") == "1":
@@ -59,6 +63,8 @@ def preview(sample):
 def read_sample(sample, engine):
     if engine not in engines().values():
         raise ValueError("Unavailable demo engine")
+    if engine == "ocria":
+        return ocria.transcribe_sample(sample)
     raw = sample_bytes(sample)
     if engine in ("claude", "groq"):
         result = extract_text_from_image(raw, engine)
@@ -104,6 +110,13 @@ def render_demo():
         options = engines()
         name = st.selectbox("OCR engine", list(options), key="demo_engine")
         engine = options[name]
+        if engine == "ocria":
+            st.warning(
+                "Read sample sends only this approved demo document to the third-party Hugging Face Space hugging-apps/ocria-1. Processing can take up to three minutes. The model may correct student mistakes. Review the raw output carefully."
+            )
+            st.caption(
+                "This experimental service may be busy or require authentication. PaddleOCR remains available. Your uploaded files and edited text are never sent to OCRia-1."
+            )
         if engine in ("groq", "claude"):
             st.caption(
                 f"Only the selected demo file goes to {name}. API charges may apply."
