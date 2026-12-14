@@ -115,7 +115,7 @@ def render_demo():
                 "Read sample sends only this approved demo document to the third-party Hugging Face Space hugging-apps/ocria-1. Processing can take up to three minutes. The model may correct student mistakes. Review the raw output carefully."
             )
             st.caption(
-                "This experimental service may be busy or require authentication. PaddleOCR remains available. Your uploaded files and edited text are never sent to OCRia-1."
+                "This experimental service may be busy or require authentication. PaddleOCR remains available. This demo sends only the selected sample, never your uploaded files or edited text."
             )
         if engine in ("groq", "claude"):
             st.caption(

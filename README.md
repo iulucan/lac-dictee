@@ -152,3 +152,9 @@ Full project documentation — sprints, architecture, business model, demo guide
 ## License
 
 MIT
+
+### Experimental OCRia-1 for uploaded documents
+
+After uploading a student JPG, PNG or single-page PDF, select **OCRia-1 · experimental** under **Text recognition**, then click **Read dictation**. This sends the document to the public Hugging Face Space `hugging-apps/ocria-1`; use only material you are authorized to share. Reference text and typed edits are not sent. The result appears in **Student text** for editing and review before local grading. Selecting the engine alone does not send a request. PaddleOCR remains the default.
+
+OCRia-1 requests are limited to one page and 512 output tokens. Long text may be truncated; GPU capacity may be unavailable. The service can correct student spelling or add Markdown, so compare every line with the image and confirm review before grading. Changing the engine clears the previous transcription. Upload results are not cached across users.

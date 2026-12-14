@@ -130,3 +130,41 @@ def test_photo_requires_review_after_reading_and_editing():
         assert not app.exception and blocked()
         assert not app.warning
         assert app.session_state["reports"] == []
+
+
+def test_upload_selection_is_explicit_and_result_requires_review():
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from streamlit.testing.v1 import AppTest
+    from src.providers.common import OCRResult
+
+    upload = SimpleNamespace(file_id="test", getvalue=lambda: b"%PDF")
+    with (
+        patch(
+            "streamlit.file_uploader",
+            side_effect=lambda *a, **kw: upload
+            if kw["key"] == "student_upload"
+            else None,
+        ),
+        patch("src.uploads.validate_upload", return_value=1),
+        patch(
+            "src.ocr.extract_text_from_image",
+            return_value=OCRResult("Il habite Paris", 0.0, "Review every line."),
+        ) as read,
+    ):
+        app = AppTest.from_file("app.py", default_timeout=60).run()
+        engine = next(r for r in app.radio if r.label == "Text recognition")
+        assert engine.value == "PaddleOCR v6 · handwriting"
+        engine.set_value("OCRia-1 · experimental").run()
+        read.assert_not_called()
+        assert any("public Hugging Face" in w.value for w in app.warning)
+        app.text_area(key="correct_text_area").input("Private reference").run()
+        app.button(key="read_file").click().run()
+        assert not app.exception
+        read.assert_called_once_with(b"%PDF", "ocria")
+        assert app.text_area(key="ocr_text_area").value == "Il habite Paris"
+        assert next(b for b in app.button if "Analyze" in b.label).disabled
+        next(r for r in app.radio if r.label == "Text recognition").set_value(
+            "PaddleOCR v6 · handwriting"
+        ).run()
+        assert app.text_area(key="ocr_text_area").value == ""

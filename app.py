@@ -6,6 +6,7 @@ Run: streamlit run app.py
 import streamlit as st
 from dotenv import load_dotenv
 from pathlib import Path
+from contextlib import nullcontext
 import os
 import json
 from datetime import datetime
@@ -403,7 +404,7 @@ if vision:
     st.warning(f"Reading sends the student's file to {provider.title()}. Analysis sends both texts. "
                "Use only authorized material. API charges may apply.")
 else:
-    st.caption("Local OCR on this server. Review handwriting before scoring. "
+    st.caption("Choose a text recognition engine below after uploading a file. Review handwriting before scoring. "
                "Local comparison ignores punctuation and checks spelling, accents and word order.")
 
 if provider == "ollama":
@@ -490,16 +491,24 @@ uploaded_file = st.file_uploader(
     "Take a photo or upload a scanned PDF of the student's handwritten dictation",
     type=["jpg", "jpeg", "png", "pdf"],
     key="student_upload",
-    help="Up to 10 MB, 16 MP or 5 PDF pages. Groq accepts one page.",
+    help="Up to 10 MB, 16 MP or 5 PDF pages. Groq and OCRia-1 accept one page.",
 )
 
 engine = provider if vision else "local"
 if uploaded_file and not vision:
-    options = {"PaddleOCR v6 · handwriting": "paddle", "Tesseract": "local"}
+    options = {"PaddleOCR v6 · handwriting": "paddle", "Tesseract": "local", "OCRia-1 · experimental": "ocria"}
     if apple.available():
         options["Apple Vision (on this Mac)"] = "apple"
     engine = options[st.radio("Text recognition", list(options), horizontal=True)]
-file_id = (uploaded_file.file_id, provider) if uploaded_file else None
+if engine == "ocria":
+    st.warning(
+        "Read dictation sends this uploaded document to the public Hugging Face service "
+        "hugging-apps/ocria-1. Use only documents you are authorized to share. "
+        "Your reference text and typed edits are not sent. "
+        "One page only; the service may be busy. OCRia-1 can change spelling or add formatting: "
+        "review the result before grading."
+    )
+file_id = (uploaded_file.file_id, provider, engine) if uploaded_file else None
 if st.session_state.get("_ocr_file_id") != file_id:
     _clear_review()
     st.session_state.pop("_heading", None)
@@ -510,8 +519,8 @@ if uploaded_file:
     try:
         raw = uploaded_file.getvalue()
         pages = validate_upload(raw)
-        if provider == "groq" and pages > 1:
-            st.error("Groq accepts one PDF page. Use local OCR for this file.")
+        if engine in ("groq", "ocria") and pages > 1:
+            st.error("This engine accepts one PDF page. Split the PDF or select local OCR.")
             st.stop()
         if not raw.startswith(b"%PDF"):
             st.image(raw, caption="Uploaded dictation", use_container_width=True)
@@ -521,7 +530,7 @@ if uploaded_file:
     if st.button("Read dictation", key="read_file"):
         _clear_review()
         try:
-            with st.spinner("Reading dictation…"), processing_lock:
+            with st.spinner("Reading dictation…"), (nullcontext() if engine in ("ocria", "groq", "claude") else processing_lock):
                 result = extract_text_from_image(raw, engine)
             check_text(result.text)
             st.session_state.pop("_heading", None)
