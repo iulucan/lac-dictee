@@ -7,7 +7,7 @@ import fitz
 import pytesseract
 from PIL import Image, ImageFilter, ImageEnhance, ImageOps
 
-from .providers import apple, claude, groq, paddle
+from .providers import apple, claude, groq, paddle, ocria
 from .providers.common import OCRResult
 from .providers.huggingface import _infinity_parser_ocr
 from .uploads import open_pdf, validate_upload
@@ -99,7 +99,11 @@ def extract_text_from_image(file, provider="auto") -> OCRResult:
     validate_upload(raw)
     if provider in ("local", "apple", "paddle"):
         return local_ocr(raw, provider)
-    engines = {"claude": claude.vision, "groq": groq.vision}
+    engines = {
+        "claude": claude.vision,
+        "groq": groq.vision,
+        "ocria": ocria.transcribe_upload,
+    }
     if provider != "auto":
         return engines[provider](raw)
     for key, engine in [
